@@ -7,11 +7,36 @@ from analyzer import LogAnalyzer
 app = Flask(__name__)
 
 # Config
+import json
+
+# ... imports ...
+
 DEFAULT_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_FILE = os.path.join(DEFAULT_DIR, 'config.json')
+
+def load_config():
+    try:
+        if os.path.exists(CONFIG_FILE):
+            with open(CONFIG_FILE, 'r') as f:
+                return json.load(f)
+    except:
+        pass
+    return {}
+
+def save_config(key, value):
+    try:
+        config = load_config()
+        config[key] = value
+        with open(CONFIG_FILE, 'w') as f:
+            json.dump(config, f)
+    except:
+        pass
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    config = load_config()
+    default_path = config.get('last_log_path', '')
+    return render_template('index.html', default_log_path=default_path)
 
 @app.route('/api/analyze', methods=['POST'])
 def analyze():
@@ -58,6 +83,8 @@ def analyze():
     if not logfile_path or not os.path.exists(logfile_path):
         return jsonify({'error': 'File not found'}), 404
 
+    save_config('last_log_path', logfile_path)
+    
     analyzer = LogAnalyzer(filter_bots=filter_bots, start_date=start_date, end_date=end_date)
     
     try:
