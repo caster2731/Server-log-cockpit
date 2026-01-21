@@ -260,19 +260,33 @@ async function startAnalysis(silent = false) {
 }
 
 function updateDashboard(data) {
-    document.getElementById('val-pv').textContent = data.total_requests.toLocaleString();
-    document.getElementById('val-uu').textContent = data.unique_users.toLocaleString();
+    const elPV = document.getElementById('val-pv');
+    const elUU = document.getElementById('val-uu');
+    const elBytes = document.getElementById('val-bytes');
+    const elError = document.getElementById('val-error');
+
+    // Update Text
+    elPV.textContent = data.total_requests.toLocaleString();
+    elUU.textContent = data.unique_users.toLocaleString();
+    
     const bytes = data.total_bytes;
     const mb = bytes / (1024 * 1024);
     const gb = bytes / (1024 * 1024 * 1024);
-    document.getElementById('val-bytes').textContent = gb > 1 ? gb.toFixed(2) + ' GB' : mb.toFixed(2) + ' MB';
+    elBytes.textContent = gb > 1 ? gb.toFixed(2) + ' GB' : mb.toFixed(2) + ' MB';
 
     let errors = 0;
     for (const [code, count] of Object.entries(data.status_codes)) {
         if (parseInt(code) >= 400) errors += count;
     }
     const errorRate = data.total_requests > 0 ? (errors / data.total_requests * 100).toFixed(2) : 0;
-    document.getElementById('val-error').textContent = errorRate + '%';
+    elError.textContent = errorRate + '%';
+    
+    // Trigger Flash Animation for main stats
+    [elPV, elUU, elBytes, elError].forEach(el => {
+        el.parentElement.parentElement.classList.remove('flash-active');
+        void el.offsetWidth; // trigger reflow
+        el.parentElement.parentElement.classList.add('flash-active');
+    });
 
     // Security Stats
     const secStats = data.security;
@@ -589,7 +603,7 @@ async function pollLog() {
             });
 
             // New lines detected, trigger silent dashboard update
-            // Debounce or just call it? calling it every 2s is fine for local.
+            console.log('Live Monitor: New logs detected. Updating stats...');
             startAnalysis(true);
         }
     } catch (e) {
