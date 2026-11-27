@@ -11,7 +11,8 @@ It ships as a single executable (Windows / Linux / macOS) with the UI embedded.
 - **📈 Timeline**: requests and errors over time (auto bucket size), or by hour of day. Click a point to zoom in.
 - **🔎 Drill-down**: click any IP, path, UA, referer or status to filter the whole dashboard. Search request lines by substring.
 - **📜 Log lines**: browse matching raw lines, newest first.
-- **🕵️ Security**: SQLi / XSS / path traversal / scanners / sensitive file probes, including URL-encoded payloads.
+- **🕵️ Security**: SQLi / XSS / path traversal / command injection (incl. Shellshock) / attack tools / sensitive files / exploit probes, in the request line, referer and user agent, including URL-encoded payloads.
+- **🚫 Block list**: suspicious IPs scored by attacks and 4xx scans; export selected ones as nginx `deny`, iptables, Windows Firewall or a plain list (optionally merged into /24 ranges).
 - **🤖 Bot filter**: exclude crawlers and scripts.
 - **🔴 Live monitor**: appended lines stream in via Server-Sent Events, and the dashboard updates incrementally.
 - **🗂 Rotated logs**: globs such as `access.log*` load every match, `.gz` included.
@@ -82,7 +83,8 @@ Server Log Cockpit は、高速な nginx アクセスログ解析ツールです
 - **📈 アクセス推移**: 時系列 (粒度は自動) と時間帯別を切り替え。グラフをクリックするとその時間帯にズーム。
 - **🔎 ドリルダウン**: IP・パス・UA・リファラー・ステータスをクリックすると全体がその条件で絞り込まれます。リクエストの部分一致検索も可能。
 - **📜 ログ一覧**: 条件に合う生ログを新しい順に表示。
-- **🕵️ セキュリティ検知**: SQLi / XSS / パストラバーサル / スキャナ / 機密ファイル探索。URLエンコードされた攻撃も検出。
+- **🕵️ セキュリティ検知**: SQLi / XSS / パストラバーサル / コマンドインジェクション (Shellshock含む) / 攻撃ツール / 機密ファイル / 脆弱性探り。リクエスト・リファラー・UAを、URLエンコードされた形も含めて検査。
+- **🚫 ブロックリスト**: 攻撃や4xxスキャンからIPをスコア付けし、選んだものを nginx の `deny`・iptables・Windowsファイアウォール・IPリストで出力 (/24 にまとめることも可能)。
 - **🤖 ボットフィルター**: クローラーやスクリプトを除外。
 - **🔴 ライブモニター**: 追記された行を Server-Sent Events で即時表示し、統計も差分で更新。
 - **🗂 ローテート済みログ**: `access.log*` のようなワイルドカードで `.gz` も含めてまとめて読み込み。

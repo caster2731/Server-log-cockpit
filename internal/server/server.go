@@ -62,6 +62,7 @@ func New(opt Options) (*Server, error) {
 	s.mux.HandleFunc("POST /api/analyze", s.analyze)
 	s.mux.HandleFunc("POST /api/logs", s.logs)
 	s.mux.HandleFunc("POST /api/ip_history", s.ipHistory)
+	s.mux.HandleFunc("POST /api/blocklist", s.blocklist)
 	s.mux.HandleFunc("GET /api/live", s.live)
 	s.mux.HandleFunc("POST /api/dns_lookup", s.dnsLookup)
 	s.mux.HandleFunc("POST /api/choose_file", s.chooseFile)
@@ -257,6 +258,23 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, next := ds.Rows(req.toFilter(ds.TZOffset()), before, limit)
 	writeJSON(w, 200, map[string]any{"rows": rows, "next": next})
+}
+
+// blocklist returns IPs that look like attackers, for exporting deny rules.
+func (s *Server) blocklist(w http.ResponseWriter, r *http.Request) {
+	var req filterReq
+	if !s.decode(w, r, &req) {
+		return
+	}
+	ds, ok := s.dataset(w, req.Filepath)
+	if !ok {
+		return
+	}
+	limit := req.Limit
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	writeJSON(w, 200, map[string]any{"suspects": ds.Suspects(req.toFilter(ds.TZOffset()), limit)})
 }
 
 func (s *Server) ipHistory(w http.ResponseWriter, r *http.Request) {

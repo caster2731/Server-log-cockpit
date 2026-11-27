@@ -154,6 +154,56 @@
                 </div>
             </section>
 
+            <section id="sec-block" class="card block-card hidden">
+                <h3>
+                    <i class="fa-solid fa-ban"></i> <span data-i18n="blockTitle">Block List</span>
+                    <span class="muted small" id="block-summary"></span>
+                </h3>
+                <div class="block-controls">
+                    <label class="check"><input type="checkbox" id="blk-only-rec" checked>
+                        <span data-i18n="onlyRec">Recommended only</span></label>
+                    <button class="action-btn" id="blk-select-rec" data-i18n="selectRec">Select recommended</button>
+                    <button class="action-btn" id="blk-select-none" data-i18n="selectNone">Clear</button>
+                    <input type="text" id="blk-allow" data-i18n-placeholder="allowPh" spellcheck="false"
+                        placeholder="Never block (space separated, prefix match)">
+                </div>
+                <div class="table-wrapper block-table">
+                    <table id="blockTable">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" id="blk-all" title="All"></th>
+                                <th data-i18n="ip">IP</th>
+                                <th data-i18n="score">Score</th>
+                                <th data-i18n="risk">Risk</th>
+                                <th data-i18n="kinds">Kinds</th>
+                                <th data-i18n="hits">Attacks / 4xx / Total</th>
+                                <th data-i18n="lastSeen">Last seen</th>
+                                <th data-i18n="reason">Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="block-export">
+                    <div class="block-export-bar">
+                        <select id="blk-format">
+                            <option value="nginx">nginx (deny)</option>
+                            <option value="iptables">iptables</option>
+                            <option value="winfw">Windows Firewall (PowerShell)</option>
+                            <option value="plain" data-i18n="fmtPlain">IP list</option>
+                        </select>
+                        <label class="check"><input type="checkbox" id="blk-cidr">
+                            <span data-i18n="cidr">Merge 3+ IPs in the same /24</span></label>
+                        <span class="muted small" id="blk-count"></span>
+                        <button class="action-btn push-right" id="blk-copy"><i class="fa-regular fa-copy"></i>
+                            <span data-i18n="copy">Copy</span></button>
+                        <button class="action-btn" id="blk-download"><i class="fa-solid fa-download"></i>
+                            <span data-i18n="download">Download</span></button>
+                    </div>
+                    <textarea id="blk-output" readonly spellcheck="false"></textarea>
+                </div>
+            </section>
+
             <section class="charts-grid">
                 <div class="card chart-card wide">
                     <h3>

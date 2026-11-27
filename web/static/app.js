@@ -21,6 +21,13 @@ const translations = {
         noRows: 'No matching lines.', noHistory: 'No history found.', truncated: 'Showing the latest 2,000 requests.',
         direct: '(Direct)', clickFilter: 'Click to filter', errDialog: 'Could not open the file dialog',
         f_ip: 'IP', f_path: 'Path', f_ua: 'UA', f_referer: 'Referer', f_status: 'Status', f_q: 'Search',
+        blockTitle: 'Block List', onlyRec: 'Recommended only', selectRec: 'Select recommended', selectNone: 'Clear',
+        allowPh: 'Never block (space separated, prefix match e.g. 60.73.)', score: 'Score', kinds: 'Kinds',
+        hits: 'Attacks / 4xx / Total', lastSeen: 'Last seen', reason: 'Reason', fmtPlain: 'IP list',
+        cidr: 'Merge 3+ IPs in the same /24', copy: 'Copy', copied: 'Copied!', download: 'Download',
+        blockSummary: (n, r) => `${n} suspects, ${r} recommended`, blockCount: (n) => `${n} entries`,
+        r_high_risk: 'High-risk attack', r_repeated: 'Repeated attacks', r_error_scan: 'Mostly 4xx (scan)',
+        r_probing: 'Many exploit probes', allowed: 'excluded',
     },
     jp: {
         pv: '総リクエスト (PV)', uu: 'ユニーク訪問者 (UU)', transfer: '転送量合計',
@@ -39,6 +46,13 @@ const translations = {
         noRows: '該当する行はありません。', noHistory: '履歴はありません。', truncated: '最新 2,000 件を表示しています。',
         direct: '(直接アクセス)', clickFilter: 'クリックで絞り込み', errDialog: 'ファイルダイアログを開けませんでした',
         f_ip: 'IP', f_path: 'パス', f_ua: 'UA', f_referer: 'リファラー', f_status: 'ステータス', f_q: '検索',
+        blockTitle: 'ブロック候補', onlyRec: '推奨のみ表示', selectRec: '推奨を選択', selectNone: '選択解除',
+        allowPh: 'ブロックしないIP (スペース区切り・前方一致 例: 60.73.)', score: 'スコア', kinds: '種類',
+        hits: '攻撃 / 4xx / 全体', lastSeen: '最終アクセス', reason: '理由', fmtPlain: 'IPリスト',
+        cidr: '同じ /24 の3件以上を範囲にまとめる', copy: 'コピー', copied: 'コピーしました', download: 'ダウンロード',
+        blockSummary: (n, r) => `候補 ${n} 件 / 推奨 ${r} 件`, blockCount: (n) => `${n} 行`,
+        r_high_risk: '高リスク攻撃', r_repeated: '攻撃の繰り返し', r_error_scan: '4xxが大半 (スキャン)',
+        r_probing: '脆弱性探りが多数', allowed: '除外中',
     },
 };
 
@@ -52,6 +66,8 @@ const state = {
     loaded: false,
     es: null,
     journeyIP: '',
+    suspects: [],
+    blockOverride: new Map(), // ip -> selected, when the user changed it by hand
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -104,6 +120,7 @@ function applyLanguage() {
     document.querySelectorAll('[data-i18n-placeholder]').forEach((n) => { n.placeholder = t(n.dataset.i18nPlaceholder); });
     document.querySelectorAll('[data-i18n-title]').forEach((n) => { n.title = t(n.dataset.i18nTitle); });
     if (state.data) render(state.data);
+    renderBlocklist();
     renderChips();
 }
 
@@ -175,7 +192,7 @@ async function analyze({ silent = false } = {}) {
         render(data);
         $('#loader').classList.add('hidden');
         $('#dashboard').classList.remove('hidden');
-        await loadLogs(true);
+        await Promise.all([loadLogs(true), loadBlocklist()]);
     } catch (e) {
         if (seq !== analyzeSeq) return;
         $('#loader').classList.add('hidden');
@@ -428,6 +445,141 @@ async function loadLogs(reset) {
 }
 
 // ===========================================================================
+// Block list
+// ===========================================================================
+async function loadBlocklist() {
+    try {
+        const data = await api('/api/blocklist', requestBody());
+        state.suspects = data.suspects;
+    } catch (e) {
+        console.error(e);
+        state.suspects = [];
+    }
+    renderBlocklist();
+}
+
+function allowPrefixes() {
+    return $('#blk-allow').value.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+}
+
+function isAllowed(ip) {
+    return allowPrefixes().some((p) => ip.startsWith(p));
+}
+
+function isSelected(s) {
+    if (isAllowed(s.ip)) return false;
+    return state.blockOverride.has(s.ip) ? state.blockOverride.get(s.ip) : s.recommended;
+}
+
+function renderBlocklist() {
+    const list = state.suspects || [];
+    $('#sec-block').classList.toggle('hidden', list.length === 0);
+    if (!list.length) return;
+    const rec = list.filter((s) => s.recommended).length;
+    $('#block-summary').textContent = t('blockSummary')(list.length, rec);
+
+    const onlyRec = $('#blk-only-rec').checked;
+    const rows = list.filter((s) => !onlyRec || s.recommended || state.blockOverride.get(s.ip)).map((s) => {
+        const allowed = isAllowed(s.ip);
+        const cb = el('input', { type: 'checkbox' });
+        cb.checked = isSelected(s);
+        cb.disabled = allowed;
+        cb.addEventListener('change', () => { state.blockOverride.set(s.ip, cb.checked); renderBlockOutput(); });
+        return el('tr', { class: allowed ? 'allowed-row' : null },
+            el('td', {}, cb),
+            el('td', { class: 'nowrap' }, el('span', { class: 'highlight-ip', onclick: () => openJourney(s.ip) }, s.ip),
+                allowed ? el('span', { class: 'tag' }, t('allowed')) : null),
+            el('td', { class: 'nowrap' }, s.score.toFixed(1)),
+            el('td', { class: `risk-${s.max_risk || 'Low'}` }, s.max_risk || '-'),
+            el('td', { class: 'small', title: s.evidence || '' }, s.kinds.length ? s.kinds.join(', ') : '-'),
+            el('td', { class: 'nowrap small' }, `${fmtNum(s.threat_hits)} / ${fmtNum(s.client_errors)} / ${fmtNum(s.requests)}`),
+            el('td', { class: 'nowrap small' }, s.last_seen),
+            el('td', { class: 'small' }, s.reasons.map((r) => t('r_' + r)).join(', ') || '-'),
+        );
+    });
+    $('#blockTable tbody').replaceChildren(...rows);
+    renderBlockOutput();
+}
+
+// mergeCIDR replaces 3+ selected IPv4 addresses sharing a /24 with the range.
+function mergeCIDR(ips) {
+    const groups = new Map();
+    const out = [];
+    for (const ip of ips) {
+        const m = ip.match(/^(\d+\.\d+\.\d+)\.\d+$/);
+        if (!m) { out.push(ip); continue; }
+        if (!groups.has(m[1])) groups.set(m[1], []);
+        groups.get(m[1]).push(ip);
+    }
+    for (const [prefix, members] of groups) {
+        if (members.length >= 3) out.push(`${prefix}.0/24`);
+        else out.push(...members);
+    }
+    return out;
+}
+
+function renderBlockOutput() {
+    const chosen = (state.suspects || []).filter(isSelected);
+    const reasonOf = new Map(chosen.map((s) => [s.ip, (s.kinds.length ? s.kinds : s.reasons.map((r) => t('r_' + r))).join(', ')]));
+    let ips = chosen.map((s) => s.ip);
+    if ($('#blk-cidr').checked) ips = mergeCIDR(ips);
+
+    const fmt = $('#blk-format').value;
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const header = `Server Log Cockpit block list (${stamp} UTC, ${ips.length} entries)`;
+    let text = '';
+    if (!ips.length) {
+        text = '';
+    } else if (fmt === 'nginx') {
+        text = `# ${header}\n# include this file in an http/server block, then: nginx -s reload\n` +
+            ips.map((ip) => `deny ${ip};` + (reasonOf.has(ip) ? `  # ${reasonOf.get(ip)}` : '')).join('\n') + '\n';
+    } else if (fmt === 'iptables') {
+        text = `# ${header}\n` + ips.map((ip) => `${ip.includes(':') ? 'ip6tables' : 'iptables'} -A INPUT -s ${ip} -j DROP`).join('\n') + '\n';
+    } else if (fmt === 'winfw') {
+        text = `# ${header}\n# Run in an elevated PowerShell\n` +
+            'New-NetFirewallRule -DisplayName "Server Log Cockpit block" -Direction Inbound -Action Block -RemoteAddress @(\n' +
+            ips.map((ip) => `    "${ip}"`).join(',\n') + '\n)\n';
+    } else {
+        text = ips.join('\n') + '\n';
+    }
+    $('#blk-output').value = text;
+    $('#blk-count').textContent = t('blockCount')(ips.length);
+    const selectable = (state.suspects || []).filter((s) => !isAllowed(s.ip));
+    $('#blk-all').checked = chosen.length > 0 && chosen.length === selectable.length;
+}
+
+const blockFileNames = { nginx: 'blocklist.conf', iptables: 'blocklist.sh', winfw: 'blocklist.ps1', plain: 'blocklist.txt' };
+
+function downloadBlocklist() {
+    const text = $('#blk-output').value;
+    if (!text) return;
+    const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: blockFileNames[$('#blk-format').value] });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function copyBlocklist() {
+    const text = $('#blk-output').value;
+    if (!text) return;
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch {
+        $('#blk-output').select();
+        document.execCommand('copy');
+    }
+    const label = $('#blk-copy span');
+    label.textContent = t('copied');
+    setTimeout(() => { label.textContent = t('copy'); }, 1500);
+}
+
+function setAllBlocks(fn) {
+    for (const s of state.suspects || []) state.blockOverride.set(s.ip, fn(s));
+    renderBlocklist();
+}
+
+// ===========================================================================
 // Journey modal
 // ===========================================================================
 async function openJourney(ip) {
@@ -615,6 +767,17 @@ async function init() {
         document.querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
         if (state.data) renderCharts(state.data);
     }));
+
+    $('#blk-allow').value = storeGet('blockAllow') || '';
+    $('#blk-allow').addEventListener('input', debounce(() => { storeSet('blockAllow', $('#blk-allow').value); renderBlocklist(); }, 200));
+    $('#blk-only-rec').addEventListener('change', renderBlocklist);
+    $('#blk-select-rec').addEventListener('click', () => setAllBlocks((s) => s.recommended));
+    $('#blk-select-none').addEventListener('click', () => setAllBlocks(() => false));
+    $('#blk-all').addEventListener('change', (e) => setAllBlocks(() => e.target.checked));
+    $('#blk-format').addEventListener('change', renderBlockOutput);
+    $('#blk-cidr').addEventListener('change', renderBlockOutput);
+    $('#blk-copy').addEventListener('click', copyBlocklist);
+    $('#blk-download').addEventListener('click', downloadBlocklist);
 
     const requery = debounce(() => { if (state.loaded) analyze(); }, 300);
     $('#searchQ').addEventListener('input', requery);

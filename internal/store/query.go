@@ -140,7 +140,7 @@ func (c *compiled) match(i int) bool {
 
 func (c *compiled) threatMask(i int) uint8 {
 	col := &c.ds.cols
-	return c.ds.reqThreat[col.req[i]] | c.ds.uaThreat[col.ua[i]]
+	return c.ds.reqThreat[col.req[i]] | c.ds.uaThreat[col.ua[i]] | c.ds.refThreat[col.ref[i]]
 }
 
 // KV is a value and its count. It marshals as a JSON pair ["value", count].
@@ -349,22 +349,31 @@ func (ds *Dataset) recentThreats(c *compiled, limit int) []ThreatRow {
 		if m == 0 || !c.match(i) {
 			continue
 		}
-		reqM := ds.reqThreat[col.req[i]]
 		for _, k := range security.Kinds {
 			if m&k.Bit == 0 {
 				continue
 			}
-			ev := truncate(ds.req.Vals[col.req[i]], 100)
-			if reqM&k.Bit == 0 { // matched on user agent only
-				ev = truncate(ds.ua.Vals[col.ua[i]], 100)
-			}
 			out = append(out, ThreatRow{
 				Time: ds.formatTime(col.ts[i]), IP: ds.ip.Vals[col.ip[i]],
-				Type: k.Name, Risk: k.Risk, Evidence: ev,
+				Type: k.Name, Risk: k.Risk, Evidence: ds.evidence(i, k.Bit),
 			})
 		}
 	}
 	return out
+}
+
+// evidence returns the field of row i that triggered threat bit, preferring
+// the request line, then the referer, then the user agent.
+func (ds *Dataset) evidence(i int, bit uint8) string {
+	col := &ds.cols
+	switch {
+	case ds.reqThreat[col.req[i]]&bit != 0:
+		return truncate(ds.req.Vals[col.req[i]], 100)
+	case ds.refThreat[col.ref[i]]&bit != 0:
+		return "Referer: " + truncate(ds.ref.Vals[col.ref[i]], 100)
+	default:
+		return "UA: " + truncate(ds.ua.Vals[col.ua[i]], 100)
+	}
 }
 
 // Row is one log line.

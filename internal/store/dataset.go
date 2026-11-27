@@ -96,6 +96,7 @@ type Dataset struct {
 	uaBot     []bool
 	uaThreat  []uint8
 	reqThreat []uint8
+	refThreat []uint8
 
 	tzOffset int32
 	tzSet    bool
@@ -176,7 +177,7 @@ func (ds *Dataset) reload() error {
 	ds.sources = srcs
 	ds.cols = columns{}
 	ds.ip, ds.req, ds.path, ds.ua, ds.ref = newDict(), newDict(), newDict(), newDict(), newDict()
-	ds.uaBot, ds.uaThreat, ds.reqThreat = nil, nil, nil
+	ds.uaBot, ds.uaThreat, ds.reqThreat, ds.refThreat = nil, nil, nil, nil
 	ds.tzSet, ds.tzOffset = false, 0
 	ds.minTS, ds.maxTS = 0, 0
 	ds.skipped = 0
@@ -394,6 +395,7 @@ type chunkResult struct {
 	ip, req, path, ua, ref localDict
 	reqThreat              []uint8
 	uaThreat               []uint8
+	refThreat              []uint8
 	uaBot                  []bool
 	cols                   columns
 	skipped                int64
@@ -449,7 +451,12 @@ func parseChunk(c chunk, keepTail bool) *chunkResult {
 		r.cols.req = append(r.cols.req, reqID)
 		r.cols.path = append(r.cols.path, r.path.intern(logparse.ExtractPath(e.Request)))
 		r.cols.ua = append(r.cols.ua, uaID)
-		r.cols.ref = append(r.cols.ref, r.ref.intern(e.Referer))
+		nRef := len(r.ref.vals)
+		refID := r.ref.intern(e.Referer)
+		if len(r.ref.vals) > nRef {
+			r.refThreat = append(r.refThreat, security.CheckReferer(r.ref.vals[refID]))
+		}
+		r.cols.ref = append(r.cols.ref, refID)
 		r.cols.status = append(r.cols.status, uint16(e.Status))
 		r.cols.bytes = append(r.cols.bytes, e.Bytes)
 		if keepTail {
@@ -563,7 +570,7 @@ func (ds *Dataset) merge(cr *chunkResult) {
 	}
 	ipM := remap(ds.ip, &cr.ip, nil)
 	pathM := remap(ds.path, &cr.path, nil)
-	refM := remap(ds.ref, &cr.ref, nil)
+	refM := remap(ds.ref, &cr.ref, func(i int) { ds.refThreat = append(ds.refThreat, cr.refThreat[i]) })
 	reqM := remap(ds.req, &cr.req, func(i int) { ds.reqThreat = append(ds.reqThreat, cr.reqThreat[i]) })
 	uaM := remap(ds.ua, &cr.ua, func(i int) {
 		ds.uaThreat = append(ds.uaThreat, cr.uaThreat[i])

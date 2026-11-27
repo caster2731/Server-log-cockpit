@@ -55,7 +55,8 @@ func TestAnalyzeAndFilters(t *testing.T) {
 	if st.TopPaths[0].Key != "/" || st.TopPaths[0].Count != 2 {
 		t.Errorf("top path: %+v", st.TopPaths)
 	}
-	if st.Security.Stats["Sensitive File Access"] != 1 || st.Security.Stats["Scanner/Bot"] != 1 {
+	// curl is a bot, not a threat; only the .env probe counts.
+	if st.Security.Stats["Sensitive File Access"] != 1 || st.Security.TotalThreats != 1 {
 		t.Errorf("security: %+v", st.Security.Stats)
 	}
 	if st.HourOfDay[13] != 4 {
@@ -187,5 +188,40 @@ func TestLargeParallelIngestMatchesSequentialCounts(t *testing.T) {
 	}
 	if st.StatusCodes["200"]+st.StatusCodes["300"]+st.StatusCodes["400"] != n {
 		t.Fatalf("status: %v", st.StatusCodes)
+	}
+}
+
+func TestSuspects(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "access.log")
+	var b strings.Builder
+	b.WriteString(line("203.0.113.5", "/?q=%3Cscript%3E", 200, 0, "Mozilla")) // high risk once
+	for i := range 25 {                                                       // 4xx scanner
+		b.WriteString(line("198.51.100.7", fmt.Sprintf("/x%d", i), 404, i, "Mozilla"))
+	}
+	b.WriteString(line("198.51.100.8", "/wp-login.php", 404, 1, "Mozilla")) // one probe: listed, not recommended
+	b.WriteString(line("192.168.1.10", "/.env", 404, 2, "Mozilla"))         // private: never listed
+	b.WriteString(line("8.8.8.8", "/", 200, 3, "Mozilla"))                  // benign
+	write(t, p, b.String(), false)
+
+	ds, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Suspect{}
+	for _, s := range ds.Suspects(Filter{}, 100) {
+		got[s.IP] = s
+	}
+	if len(got) != 3 {
+		t.Fatalf("suspects = %v", got)
+	}
+	if s := got["203.0.113.5"]; !s.Recommended || s.MaxRisk != "High" || s.Reasons[0] != ReasonHighRisk {
+		t.Errorf("high risk: %+v", s)
+	}
+	if s := got["198.51.100.7"]; !s.Recommended || s.Reasons[0] != ReasonErrorScan || s.ThreatHits != 0 {
+		t.Errorf("error scan: %+v", s)
+	}
+	if s := got["198.51.100.8"]; s.Recommended || s.MaxRisk != "Low" {
+		t.Errorf("single probe: %+v", s)
 	}
 }

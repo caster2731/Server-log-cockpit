@@ -14,6 +14,15 @@ const (
 	Traversal
 	Scanner
 	Sensitive
+	CmdInjection
+	Probe
+)
+
+// Risk levels.
+const (
+	High   = "High"
+	Medium = "Medium"
+	Low    = "Low"
 )
 
 // Kind describes one threat bit.
@@ -25,47 +34,65 @@ type Kind struct {
 
 // Kinds lists all threat kinds in bit order.
 var Kinds = []Kind{
-	{SQLi, "SQL Injection", "High"},
-	{XSS, "XSS (Cross-Site Scripting)", "High"},
-	{Traversal, "Path Traversal", "High"},
-	{Scanner, "Scanner/Bot", "Medium"},
-	{Sensitive, "Sensitive File Access", "Medium"},
+	{SQLi, "SQL Injection", High},
+	{XSS, "XSS (Cross-Site Scripting)", High},
+	{Traversal, "Path Traversal", High},
+	{Scanner, "Scanner Tool", Medium},
+	{Sensitive, "Sensitive File Access", Medium},
+	{CmdInjection, "Command Injection", High},
+	{Probe, "Exploit Probe", Low},
+}
+
+// RiskMask returns the bits whose kind has the given risk.
+func RiskMask(risk string) uint8 {
+	var m uint8
+	for _, k := range Kinds {
+		if k.Risk == risk {
+			m |= k.Bit
+		}
+	}
+	return m
 }
 
 var (
 	sqliWords      = []string{"' or '1'='1", "benchmark(", "information_schema"}
 	xssWords       = []string{"<script>", "javascript:", "onerror=", "onload=", "alert("}
-	traversalWords = []string{"../../", `..\..\`, "/etc/passwd", `c:\windows\system32`}
-	scannerWords   = []string{"nikto", "burpsuite", "sqlmap", "nmap", "openvas", "python-requests", "curl", "wget"}
-	sensitiveWords = []string{".env", ".git/", ".aws/", "wp-config.php", ".htaccess"}
-	botWords       = []string{"bot", "crawl", "spider", "slurp", "mediapartners", "python-requests", "curl", "wget", "ahrefs", "semrush", "mj12bot", "check.9tb.org"}
+	traversalWords = []string{"../../", `..\..\`, "/etc/passwd", `c:\windows\system32`, "/proc/self/environ"}
+	// Attack tools only: plain scripted clients (curl, wget, python-requests)
+	// are treated as bots, not threats, so health checks are not flagged.
+	scannerWords   = []string{"nikto", "burpsuite", "sqlmap", "nmap", "openvas", "masscan", "zgrab", "nuclei", "wpscan", "dirbuster", "gobuster", "acunetix", "netsparker", "nessus"}
+	sensitiveWords = []string{".env", ".git/", ".aws/", "wp-config.php", ".htaccess", ".ds_store", ".svn/", "id_rsa", ".sql", ".bak"}
+	cmdWords       = []string{"() {", ";wget", "|wget", "&wget", "$(wget", "`wget", ";curl", "|curl", "&curl", "$(curl", "`curl",
+		"/bin/sh", "/bin/bash", "chmod 777", "chmod +x", "cmd.exe", "powershell -", "nc -e", "busybox", "${jndi:"}
+	probeWords = []string{"wp-login.php", "xmlrpc.php", "/wp-admin", "/wp-content/plugins/", "/wp-includes/", "phpmyadmin", "/pma/",
+		"/cgi-bin/", "phpunit", "eval-stdin.php", "/boaform", "/hnap1", "/actuator", "/solr/", "/manager/html", "/geoserver",
+		"/owa/", "/remote/login", "/goform/", "setup.cgi", "/druid/", "/jenkins", "/console/", "/autodiscover"}
+	botWords = []string{"bot", "crawl", "spider", "slurp", "mediapartners", "python-requests", "curl", "wget", "ahrefs", "semrush", "mj12bot", "check.9tb.org", "go-http-client", "zgrab", "masscan"}
 )
 
 // CheckRequest returns the threat bits found in a request line. The request is
 // matched both as-is and URL-decoded (up to two rounds), so "%27%20OR%20..."
 // and "union+select" are caught too.
 func CheckRequest(req string) uint8 {
-	low := strings.ToLower(req)
-	mask := checkLower(low)
-	dec := low
-	for i := 0; i < 2 && strings.ContainsAny(dec, "%+"); i++ {
-		next := strings.ToLower(urlDecode(dec))
-		if next == dec {
-			break
-		}
-		dec = next
-		mask |= checkLower(dec)
-	}
-	return mask
+	return checkDecoded(req, checkAll)
 }
 
-// CheckUA returns Scanner when the user agent belongs to a known scanner or
-// scripted client.
+// CheckUA returns the threat bits found in a user agent: attack tools and
+// injection payloads (e.g. Shellshock).
 func CheckUA(ua string) uint8 {
+	m := checkDecoded(ua, checkInjection)
 	if containsAny(strings.ToLower(ua), scannerWords) {
-		return Scanner
+		m |= Scanner
 	}
-	return 0
+	return m
+}
+
+// CheckReferer returns injection payloads found in a referer header.
+func CheckReferer(ref string) uint8 {
+	if ref == "-" {
+		return 0
+	}
+	return checkDecoded(ref, checkInjection)
 }
 
 // IsBot reports whether the user agent looks like a crawler or script.
@@ -76,7 +103,22 @@ func IsBot(ua string) bool {
 	return containsAny(strings.ToLower(ua), botWords)
 }
 
-func checkLower(s string) uint8 {
+func checkDecoded(s string, check func(string) uint8) uint8 {
+	low := strings.ToLower(s)
+	mask := check(low)
+	dec := low
+	for i := 0; i < 2 && strings.ContainsAny(dec, "%+"); i++ {
+		next := strings.ToLower(urlDecode(dec))
+		if next == dec {
+			break
+		}
+		dec = next
+		mask |= check(dec)
+	}
+	return mask
+}
+
+func checkInjection(s string) uint8 {
 	var m uint8
 	if containsAny(s, sqliWords) || unionSelect(s) || sleepCall(s) {
 		m |= SQLi
@@ -87,11 +129,22 @@ func checkLower(s string) uint8 {
 	if containsAny(s, traversalWords) {
 		m |= Traversal
 	}
+	if containsAny(s, cmdWords) {
+		m |= CmdInjection
+	}
+	return m
+}
+
+func checkAll(s string) uint8 {
+	m := checkInjection(s)
 	if containsAny(s, scannerWords) {
 		m |= Scanner
 	}
 	if containsAny(s, sensitiveWords) {
 		m |= Sensitive
+	}
+	if containsAny(s, probeWords) {
+		m |= Probe
 	}
 	return m
 }

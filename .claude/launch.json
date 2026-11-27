@@ -4,8 +4,8 @@
     {
       "name": "logcockpit",
       "runtimeExecutable": "C:/Program Files/Go/bin/go.exe",
-      "runtimeArgs": ["run", "./cmd/logcockpit", "-open=false"],
-      "port": 8989
+      "runtimeArgs": ["run", "./cmd/logcockpit", "-open=false", "-addr", "127.0.0.1:8996"],
+      "port": 8996
     }
   ]
 }
