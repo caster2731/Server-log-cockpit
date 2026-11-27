@@ -2,3 +2,8 @@
 /sample.log
 start_dashboard.bat
 config.json
+
+# Go build output
+/logcockpit
+/logcockpit.exe
+/dist/

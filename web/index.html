@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Log Cockpit</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap"
+        rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+    <div class="app-container">
+        <header class="glass-header">
+            <div class="logo">
+                <i class="fa-solid fa-satellite-dish"></i>
+                <h1>SERVER LOG <span class="highlight">COCKPIT</span></h1>
+            </div>
+
+            <div class="controls-area">
+                <div class="toggle-container live-toggle">
+                    <label class="switch">
+                        <input type="checkbox" id="liveMonitor">
+                        <span class="slider round"></span>
+                    </label>
+                    <span id="lbl-live" class="live-label"><i class="fa-solid fa-circle fa-beat-fade"></i> LIVE</span>
+                </div>
+
+                <div class="toggle-container">
+                    <label class="switch">
+                        <input type="checkbox" id="botFilter">
+                        <span class="slider round"></span>
+                    </label>
+                    <span data-i18n="excludeBots">Exclude Bots</span>
+                </div>
+
+                <div class="input-group">
+                    <input type="text" id="logPath" placeholder="D:/logs/access.log  /  access.log*" spellcheck="false">
+                    <button class="file-btn" id="btn-choose" title="Browse"><i class="fa-regular fa-folder-open"></i></button>
+                    <button id="analyzeBtn">
+                        <i class="fa-solid fa-bolt"></i> <span data-i18n="analyze">ANALYZE</span>
+                    </button>
+                </div>
+
+                <button class="lang-btn" id="btn-theme" title="Toggle Light/Dark">
+                    <i id="theme-icon" class="fa-solid fa-sun"></i>
+                </button>
+                <button class="lang-btn" id="btn-lang">
+                    <i class="fa-solid fa-language"></i> <span id="current-lang">JP</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Filter bar -->
+        <section class="filter-bar card">
+            <div class="date-group">
+                <i class="fa-regular fa-calendar"></i>
+                <input type="datetime-local" id="dateStart" class="date-input">
+                <span class="muted">-</span>
+                <input type="datetime-local" id="dateEnd" class="date-input">
+            </div>
+            <div class="search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="searchQ" data-i18n-placeholder="searchPh" placeholder="Search requests…" spellcheck="false">
+            </div>
+            <div id="chips" class="chips"></div>
+            <div id="meta" class="meta"></div>
+        </section>
+
+        <!-- Live Terminal -->
+        <section id="live-terminal" class="terminal-container hidden">
+            <div class="terminal-header">
+                <span><i class="fa-solid fa-terminal"></i> Live: <span id="live-filename"></span></span>
+                <button class="clear-btn" id="btn-clear-terminal"><i class="fa-solid fa-eraser"></i></button>
+            </div>
+            <div id="terminal-content" class="terminal-content">
+                <div class="terminal-line system-msg" data-i18n="waiting">Waiting for new logs...</div>
+            </div>
+        </section>
+
+        <main id="dashboard" class="hidden">
+            <section class="summary-grid">
+                <div class="card stat-card">
+                    <div class="icon"><i class="fa-solid fa-globe"></i></div>
+                    <div class="info">
+                        <h3 data-i18n="pv">Total Requests</h3>
+                        <p class="value" id="val-pv">-</p>
+                    </div>
+                </div>
+                <div class="card stat-card">
+                    <div class="icon"><i class="fa-solid fa-users"></i></div>
+                    <div class="info">
+                        <h3 data-i18n="uu">Unique Visitors</h3>
+                        <p class="value" id="val-uu">-</p>
+                    </div>
+                </div>
+                <div class="card stat-card">
+                    <div class="icon"><i class="fa-solid fa-server"></i></div>
+                    <div class="info">
+                        <h3 data-i18n="transfer">Data Transfer</h3>
+                        <p class="value" id="val-bytes">-</p>
+                    </div>
+                </div>
+                <div class="card stat-card clickable" id="card-error" data-i18n-title="clickErrors">
+                    <div class="icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <div class="info">
+                        <h3 data-i18n="error">Error Rate (4xx/5xx)</h3>
+                        <p class="value" id="val-error">-</p>
+                    </div>
+                </div>
+                <div class="card stat-card" id="card-security">
+                    <div class="icon"><i class="fa-solid fa-shield-halved"></i></div>
+                    <div class="info">
+                        <h3 data-i18n="security">Security Threats</h3>
+                        <p class="value" id="val-security">-</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="sec-threats" class="lists-grid hidden" style="margin-bottom: 30px;">
+                <div class="card list-card danger-border">
+                    <h3 class="danger-text">
+                        <i class="fa-solid fa-triangle-exclamation"></i> <span data-i18n="threats">Detected Threats</span>
+                    </h3>
+                    <div class="table-wrapper">
+                        <table id="threatTable">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="time">Time</th>
+                                    <th data-i18n="ip">IP</th>
+                                    <th data-i18n="type">Type</th>
+                                    <th data-i18n="risk">Risk</th>
+                                    <th data-i18n="evidence">Evidence</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card list-card danger-border">
+                    <h3 class="danger-text">
+                        <i class="fa-solid fa-chart-pie"></i> <span data-i18n="threatDist">Threat Distribution</span>
+                    </h3>
+                    <div class="chart-container">
+                        <canvas id="threatChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <section class="charts-grid">
+                <div class="card chart-card wide">
+                    <h3>
+                        <i class="fa-regular fa-clock"></i> <span data-i18n="traffic">Traffic</span>
+                        <span class="seg">
+                            <button class="seg-btn active" data-view="timeline" data-i18n="viewTimeline">Timeline</button>
+                            <button class="seg-btn" data-view="hod" data-i18n="viewHod">By hour</button>
+                        </span>
+                    </h3>
+                    <div class="chart-container">
+                        <canvas id="trafficChart"></canvas>
+                    </div>
+                </div>
+                <div class="card chart-card">
+                    <h3><i class="fa-solid fa-chart-pie"></i> <span data-i18n="status">Status Codes</span></h3>
+                    <div class="chart-container">
+                        <canvas id="statusChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <section class="lists-grid">
+                <div class="card list-card">
+                    <h3>
+                        <i class="fa-solid fa-network-wired"></i> <span data-i18n="ips">Top Clients (IPs)</span>
+                        <button id="resolveAllBtn" class="action-btn push-right">
+                            <i class="fa-solid fa-bolt"></i> <span data-i18n="resolve">Resolve All</span>
+                        </button>
+                    </h3>
+                    <div class="table-wrapper">
+                        <table id="ipTable">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th data-i18n="ip">IP</th>
+                                    <th data-i18n="reqs">Reqs</th>
+                                    <th data-i18n="info">Info (DNS/Geo)</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card list-card">
+                    <h3><i class="fa-solid fa-folder-tree"></i> <span data-i18n="paths">Top Requests</span></h3>
+                    <div class="table-wrapper">
+                        <table id="pathTable">
+                            <thead>
+                                <tr><th>#</th><th data-i18n="path">Path</th><th data-i18n="reqs">Reqs</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card list-card">
+                    <h3><i class="fa-solid fa-robot"></i> <span data-i18n="uas">Top User Agents</span></h3>
+                    <div class="table-wrapper">
+                        <table id="uaTable">
+                            <thead>
+                                <tr><th>#</th><th>User Agent</th><th data-i18n="reqs">Reqs</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card list-card">
+                    <h3><i class="fa-solid fa-link"></i> <span data-i18n="refs">Top Referers</span></h3>
+                    <div class="table-wrapper">
+                        <table id="refTable">
+                            <thead>
+                                <tr><th>#</th><th>Referer</th><th data-i18n="reqs">Reqs</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card log-card">
+                <h3><i class="fa-solid fa-list"></i> <span data-i18n="rawLogs">Log Lines</span>
+                    <span class="muted small" data-i18n="newestFirst">(newest first)</span></h3>
+                <div class="table-wrapper">
+                    <table id="logTable">
+                        <thead>
+                            <tr>
+                                <th data-i18n="time">Time</th>
+                                <th data-i18n="ip">IP</th>
+                                <th data-i18n="method">Request</th>
+                                <th data-i18n="status">Status</th>
+                                <th data-i18n="size">Size</th>
+                                <th>User Agent</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <button id="btn-more" class="action-btn more-btn hidden" data-i18n="more">Load more</button>
+            </section>
+        </main>
+
+        <div id="loader" class="loader hidden">
+            <div class="spinner"></div>
+            <p data-i18n="processing">Processing Logs...</p>
+        </div>
+
+        <div id="welcome" class="welcome">
+            <i class="fa-solid fa-file-lines"></i>
+            <p data-i18n="welcome">Enter a log path (globs like access.log* and .gz files work) and press ANALYZE.</p>
+        </div>
+    </div>
+
+    <!-- User Journey Modal -->
+    <div id="journeyModal" class="modal hidden">
+        <div class="modal-content wide-modal">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-shoe-prints"></i> <span data-i18n="journey">User Journey</span>:
+                    <span id="journey-ip" class="highlight"></span></h3>
+                <span class="modal-actions">
+                    <button class="action-btn" id="btn-journey-filter"><i class="fa-solid fa-filter"></i>
+                        <span data-i18n="filterThis">Filter dashboard</span></button>
+                    <span class="close" id="btn-journey-close">&times;</span>
+                </span>
+            </div>
+            <div class="journey-body">
+                <table id="journeyTable">
+                    <thead>
+                        <tr>
+                            <th data-i18n="time">Time</th>
+                            <th data-i18n="method">Request</th>
+                            <th data-i18n="status">Status</th>
+                            <th data-i18n="refUa">Referer / UA</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+
+</html>

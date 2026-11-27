@@ -1,114 +1,124 @@
 # Server Log Cockpit
 **[English]** | [日本語](#japanese)
 
-Server Log Cockpit is a modern, web-based Nginx access log analyzer and monitoring tool.
-It visualizes your server traffic in real-time with a premium "Cyber/Glassmorphism" UI.
-
-![Dashboard Preview](https://via.placeholder.com/800x450?text=Dashboard+Preview)
+Server Log Cockpit is a fast nginx access log analyzer with a web dashboard.
+It ships as a single executable (Windows / Linux / macOS) with the UI embedded.
 
 ## ✨ Features
 
-- **📊 Beautiful Dashboard**: Visualize PV, UU, Data Transfer, and Error Rates instantly.
-- **📈 Interactive Charts**: Hourly traffic trends and Status Code distribution.
-- **🕵️ Deep Dive Analysis**:
-  - **Top Clients (IPs)** with DNS Reverse Lookup & GeoIP (Country Flags).
-  - **Top Requests**, User Agents, and Referers.
-- **🤖 Bot Filtering**: Toggle switch to exclude crawlers/bots and analyze real user traffic.
-- **🔴 Live Monitor**: Real-time "tail -f" style terminal view for watching incoming logs.
-- **📂 File Browser**: Select any log file from your server directly via the UI.
-- **🌐 Multi-language**: Switch between English and Japanese support.
-
-## 🛠️ Technology Stack
-
-- **Backend**: Python (Flask)
-- **Frontend**: HTML5, CSS3 (Modern Dark Theme), JavaScript (Vanilla + Chart.js)
-- **Design**: Glassmorphism UI with FontAwesome icons
+- **⚡ Fast**: logs are parsed once in parallel into in-memory columns. A 1 GB log (4.7M lines) loads in about 0.5 s; every filter afterwards takes milliseconds.
+- **📊 Dashboard**: PV, UU, data transfer, error rate, status codes, top IPs / paths / user agents / referers.
+- **📈 Timeline**: requests and errors over time (auto bucket size), or by hour of day. Click a point to zoom in.
+- **🔎 Drill-down**: click any IP, path, UA, referer or status to filter the whole dashboard. Search request lines by substring.
+- **📜 Log lines**: browse matching raw lines, newest first.
+- **🕵️ Security**: SQLi / XSS / path traversal / scanners / sensitive file probes, including URL-encoded payloads.
+- **🤖 Bot filter**: exclude crawlers and scripts.
+- **🔴 Live monitor**: appended lines stream in via Server-Sent Events, and the dashboard updates incrementally.
+- **🗂 Rotated logs**: globs such as `access.log*` load every match, `.gz` included.
+- **🌐 English / Japanese**, light / dark theme.
 
 ## 🚀 Getting Started
 
-### Prerequisites
+Requires [Go](https://go.dev/dl/) 1.27+ to build.
 
-- Python 3.8+
-- pip
+```bash
+go build -o logcockpit.exe ./cmd/logcockpit      # Windows
+GOOS=linux GOARCH=amd64 go build -o logcockpit ./cmd/logcockpit   # Linux server
+```
 
-   git clone https://github.com/caster2731/server-log-cockpit.git
-   cd server-log-cockpit
-   ```
+Run it:
 
-2. Install dependencies:
-   
-   pip install -r requirements.txt
-   ```
+```bash
+logcockpit                      # opens http://127.0.0.1:8989 in your browser
+logcockpit -report access.log   # print a summary in the terminal
+```
 
-### Usage
+Enter a log path (or use the folder button) and press **ANALYZE**.
 
-1. Start the application:
-   ```bash
-   python app.py
-   ```
+### Running on a server
 
-2. Open your browser and navigate to:
-   ```
-   http://127.0.0.1:8989
-   ```
+By default the dashboard only listens on `127.0.0.1`. To listen on the network you must restrict which files can be read:
 
-3. Enter the path to your Nginx access log (or use the file picker folder icon) and click **ANALYZE**.
+```bash
+logcockpit -addr 0.0.0.0:8989 -root /var/log/nginx -open=false
+```
+
+There is no authentication; put it behind a VPN, SSH tunnel or an authenticating reverse proxy.
+
+| Flag | Default | Description |
+|---|---|---|
+| `-addr` | `127.0.0.1:8989` | Listen address |
+| `-root` | (none) | Only allow log files under this directory. Required for non-loopback `-addr` |
+| `-open` | `true` | Open the browser on start |
+| `-report` | | Analyze a file / glob, print a summary and exit |
+
+## 📝 Log format
+
+nginx / Apache `combined` (and `common`) format. Extra trailing fields are ignored.
+```
+$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent"
+```
+
+## 🧑‍💻 Development
+
+```bash
+go test ./...
+go run ./cmd/logcockpit
+```
+
+Layout: `internal/logparse` (parser), `internal/security` (signatures), `internal/store` (columnar store, queries, incremental refresh), `internal/server` (HTTP API), `web/` (embedded frontend). The Python files at the top level are the previous implementation.
 
 ---
 
 <a name="japanese"></a>
 # Server Log Cockpit (日本語)
 
-Server Log Cockpit は、モダンなWebベースのNginxアクセスログ解析・監視ツールです。
-美しい「サイバー・グラスモーフィズム」UIで、サーバートラフィックをリアルタイムに可視化します。
+Server Log Cockpit は、高速な nginx アクセスログ解析ツールです。UI を内蔵した単一の実行ファイル (Windows / Linux / macOS) で動きます。
 
 ## ✨ 主な機能
 
-- **📊 美しいダッシュボード**: PV、UU、転送量、エラー率を一目で確認。
-- **📈 インタラクティブなチャート**: 時間帯別のアクセス推移とステータスコードの分布。
-- **🕵️ 詳細分析**:
-  - **クライアント分析**: IPアドレスごとのDNS逆引き＆国旗表示 (GeoIP)。
-  - **リクエスト分析**: よく見られているページ、User-Agent、リファラー（流入元）。
-- **🤖 ボットフィルター**: クローラーやボットをワンクリックで除外し、実際のユーザー動向のみを分析。
-- **🔴 ライブモニター**: 「tail -f」のように、流れてくるログをブラウザ上のターミナルでリアルタイム監視。
-- **📂 ファイルブラウザ**: サーバー上のログファイルをGUIで選択可能。
-- **🌐 多言語対応**: UI上で英語/日本語を切り替え可能。
+- **⚡ 高速**: ログは一度だけ並列に解析してメモリ上に列形式で保持します。1GB (470万行) の読み込みが約0.5秒、その後の絞り込みは数ミリ秒です。
+- **📊 ダッシュボード**: PV、UU、転送量、エラー率、ステータスコード、IP / パス / UA / リファラーのランキング。
+- **📈 アクセス推移**: 時系列 (粒度は自動) と時間帯別を切り替え。グラフをクリックするとその時間帯にズーム。
+- **🔎 ドリルダウン**: IP・パス・UA・リファラー・ステータスをクリックすると全体がその条件で絞り込まれます。リクエストの部分一致検索も可能。
+- **📜 ログ一覧**: 条件に合う生ログを新しい順に表示。
+- **🕵️ セキュリティ検知**: SQLi / XSS / パストラバーサル / スキャナ / 機密ファイル探索。URLエンコードされた攻撃も検出。
+- **🤖 ボットフィルター**: クローラーやスクリプトを除外。
+- **🔴 ライブモニター**: 追記された行を Server-Sent Events で即時表示し、統計も差分で更新。
+- **🗂 ローテート済みログ**: `access.log*` のようなワイルドカードで `.gz` も含めてまとめて読み込み。
+- **🌐 日本語 / 英語**、ライト / ダークテーマ。
 
 ## 🚀 使い方
 
-### インストール
+ビルドには [Go](https://go.dev/dl/) 1.27 以上が必要です。
 
-1. リポジトリをクローン:
-   ```bash
-   git clone https://github.com/caster2731/server-log-cockpit.git
-   cd server-log-cockpit
-   ```
+```bash
+go build -o logcockpit.exe ./cmd/logcockpit      # Windows 用
+GOOS=linux GOARCH=amd64 go build -o logcockpit ./cmd/logcockpit   # Linux サーバー用
+```
 
-2. 依存ライブラリのインストール:
-   ```bash
-   pip install -r requirements.txt
-   ```
+起動:
 
-### 起動方法
+```bash
+logcockpit                      # ブラウザで http://127.0.0.1:8989 が開きます
+logcockpit -report access.log   # ターミナルに集計結果を表示
+```
 
-1. アプリを起動:
-   ```bash
-   python app.py
-   ```
+ログのパスを入力 (またはフォルダボタンで選択) して **解析開始** を押してください。
 
-2. ブラウザでアクセス:
-   ```
-   http://127.0.0.1:8989
-   ```
+### サーバー上で動かす場合
 
-3. 解析したいNginxアクセスログのパスを入力するか、フォルダアイコンをクリックしてファイルを選択し、**ANALYZE** をクリックしてください。
+既定では `127.0.0.1` でしか待ち受けません。ネットワークに公開する場合は、読めるファイルを `-root` で制限する必要があります。
+
+```bash
+logcockpit -addr 0.0.0.0:8989 -root /var/log/nginx -open=false
+```
+
+認証機能はないので、VPN・SSH トンネル・認証付きリバースプロキシの内側で使ってください。
 
 ## 📝 対応ログ形式
 
-現在は標準的な Nginx/Apache の `combined` ログ形式に対応しています:
-```
-$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent"
-```
+nginx / Apache の `combined` (および `common`) 形式。末尾に追加フィールドがあっても読めます。
 
 ## 🛡️ ライセンス
 
