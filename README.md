@@ -66,7 +66,7 @@ go test ./...
 go run ./cmd/logcockpit
 ```
 
-Layout: `internal/logparse` (parser), `internal/security` (signatures), `internal/store` (columnar store, queries, incremental refresh), `internal/server` (HTTP API), `web/` (embedded frontend). The Python files at the top level are the previous implementation.
+Layout: `internal/logparse` (parser), `internal/security` (signatures), `internal/store` (columnar store, queries, incremental refresh), `internal/server` (HTTP API), `web/` (embedded frontend).
 
 ---
 
