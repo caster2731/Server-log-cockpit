@@ -7,6 +7,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -27,6 +28,7 @@ func main() {
 	root := flag.String("root", "", "only allow log files under this directory (required when listening on a non-loopback address)")
 	open := flag.Bool("open", true, "open the dashboard in the default browser")
 	report := flag.String("report", "", "analyze this log file (or glob), print a summary and exit")
+	verbose := flag.Bool("v", false, "log every HTTP request")
 	flag.Parse()
 
 	if *report != "" {
@@ -50,17 +52,51 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	url := "http://" + displayHost(host) + ":" + port + "/"
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
+		// Started twice (e.g. double-clicked again): reuse the running instance.
+		if loopback && alreadyRunning(url) {
+			log.Printf("Server Log Cockpit is already running at %s", url)
+			if *open {
+				if err := server.OpenBrowser(url); err != nil {
+					log.Printf("could not open the browser (%v); open %s manually", err, url)
+				}
+				time.Sleep(3 * time.Second) // let the window be brought to front
+			}
+			return
+		}
 		log.Fatal(err)
 	}
-	url := "http://" + displayHost(host) + ":" + port + "/"
 	log.Printf("Server Log Cockpit %s listening on %s", version, url)
 	if *open && loopback {
-		_ = server.OpenBrowser(url)
+		if err := server.OpenBrowser(url); err != nil {
+			log.Printf("could not open the browser (%v); open %s manually", err, url)
+		}
 	}
-	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
+	var h http.Handler = srv
+	if *verbose {
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			log.Printf("%s %s %s ua=%q", r.RemoteAddr, r.Method, r.URL.RequestURI(), r.UserAgent())
+			srv.ServeHTTP(w, r)
+		})
+	}
+	hs := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(hs.Serve(ln))
+}
+
+// alreadyRunning reports whether a Server Log Cockpit instance answers at url.
+func alreadyRunning(url string) bool {
+	c := &http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get(url + "api/config")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var cfg struct {
+		Version *string `json:"version"`
+	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&cfg) == nil && cfg.Version != nil
 }
 
 func isLoopback(host string) bool {

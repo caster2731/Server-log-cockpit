@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "logcockpit",
+      "runtimeExecutable": "C:/Program Files/Go/bin/go.exe",
+      "runtimeArgs": ["run", "./cmd/logcockpit", "-open=false"],
+      "port": 8989
+    }
+  ]
+}

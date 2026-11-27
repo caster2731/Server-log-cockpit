@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -68,7 +69,13 @@ func chooseFile(ctx context.Context) (string, error) {
 	return p, nil
 }
 
-// OpenBrowser opens url in the default browser.
+// PageTitle is the dashboard's <title>; browser windows showing it start with it.
+const PageTitle = "Server Log Cockpit"
+
+// OpenBrowser opens url in the default browser. On Windows it then brings the
+// browser window to the front: when started from a terminal that did not
+// receive the user's last input, Windows otherwise opens the tab behind other
+// windows.
 func OpenBrowser(url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -79,7 +86,14 @@ func OpenBrowser(url string) error {
 	default:
 		cmd = exec.Command("xdg-open", url)
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() {
+		_ = cmd.Wait()
+		bringToFront(PageTitle, 8*time.Second)
+	}()
+	return nil
 }
 
 // ---------------------------------------------------------------------------
