@@ -4,5 +4,10 @@ package server
 
 import "time"
 
-// bringToFront is only needed on Windows; elsewhere the browser handles focus.
+// Window focusing is only needed on Windows; elsewhere these are no-ops.
+
 func bringToFront(string, time.Duration) {}
+
+func bringProcessWindowToFront(int, string, time.Duration) {}
+
+func focusExistingWindow(string) bool { return false }

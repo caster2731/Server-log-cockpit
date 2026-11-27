@@ -380,6 +380,10 @@ func (s *Server) dnsLookup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) chooseFile(w http.ResponseWriter, r *http.Request) {
 	p, err := chooseFile(r.Context())
+	if errors.Is(err, errDialogOpen) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotImplemented, err.Error())
 		return

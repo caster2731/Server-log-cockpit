@@ -42,8 +42,7 @@ body {
         radial-gradient(circle at 10% 20%, var(--accent-primary) 0%, transparent 20%),
         radial-gradient(circle at 90% 80%, var(--accent-secondary) 0%, transparent 20%);
     background-size: 100% 100%;
-    backdrop-filter: blur(100px);
-    /* Enhance glass effect heavily */
+
     min-height: 100vh;
 }
 
@@ -802,3 +801,7 @@ tr:hover td {
 }
 .risk-Low { color: var(--text-secondary); }
 #blockTable td:nth-child(3), #blockTable td:nth-child(4), #blockTable th { white-space: nowrap; word-break: normal; }
+
+/* Modals: scroll inside the overlay on small screens. */
+.modal { overflow-y: auto; }
+.modal-content { margin: 6vh auto; }

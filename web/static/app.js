@@ -149,7 +149,11 @@ async function api(url, body) {
     });
     let data = {};
     try { data = await res.json(); } catch { /* empty */ }
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) {
+        const err = new Error(data.error || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+    }
     return data;
 }
 
@@ -666,7 +670,8 @@ async function chooseFile() {
         const data = await api('/api/choose_file');
         if (data.path) $('#logPath').value = data.path;
     } catch (e) {
-        alert(t('errDialog') + ': ' + e.message);
+        // 409: a dialog was already open; the server brought it to the front.
+        if (e.status !== 409) alert(t('errDialog') + ': ' + e.message);
     } finally {
         btn.innerHTML = orig;
         btn.disabled = false;

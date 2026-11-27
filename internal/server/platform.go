@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,12 +17,21 @@ import (
 // ---------------------------------------------------------------------------
 // Native file dialog
 
+const dialogTitle = "Select Access Log"
+
+// psDialog shows the dialog owned by an invisible, top-most form so the
+// dialog also stays above other windows.
 const psDialog = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
-$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}
+$owner = New-Object System.Windows.Forms.Form -Property @{
+    TopMost = $true; ShowInTaskbar = $false; Opacity = 0; Width = 1; Height = 1
+    FormBorderStyle = 'None'; StartPosition = 'CenterScreen'
+}
+$owner.Show()
+$owner.Activate()
 $d = New-Object System.Windows.Forms.OpenFileDialog
-$d.Title = 'Select Access Log'
+$d.Title = '` + dialogTitle + `'
 $d.Filter = 'Log files (*.log;*.gz)|*.log;*.log.*;*.gz|All files (*.*)|*.*'
 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileName }
 $owner.Dispose()
@@ -38,7 +48,10 @@ func canChooseFile() bool {
 	return false
 }
 
-var dialogMu sync.Mutex
+var (
+	dialogMu      sync.Mutex
+	errDialogOpen = errors.New("a file dialog is already open")
+)
 
 // chooseFile opens the OS file picker on the machine running the server.
 // It returns "" when the user cancels.
@@ -46,19 +59,31 @@ func chooseFile(ctx context.Context) (string, error) {
 	if !canChooseFile() {
 		return "", errors.New("file dialog is not available on this system; type the path instead")
 	}
-	dialogMu.Lock()
+	if !dialogMu.TryLock() {
+		// A dialog is already open (perhaps hidden): show it instead of queueing.
+		focusExistingWindow(dialogTitle)
+		return "", errDialogOpen
+	}
 	defer dialogMu.Unlock()
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
 		cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", psDialog)
 	case "darwin":
-		cmd = exec.CommandContext(ctx, "osascript", "-e", `POSIX path of (choose file with prompt "Select Access Log")`)
+		cmd = exec.CommandContext(ctx, "osascript", "-e", `POSIX path of (choose file with prompt "`+dialogTitle+`")`)
 	default:
-		cmd = exec.CommandContext(ctx, "zenity", "--file-selection", "--title=Select Access Log")
+		cmd = exec.CommandContext(ctx, "zenity", "--file-selection", "--title="+dialogTitle)
 	}
-	out, err := cmd.Output()
-	p := strings.TrimSpace(string(out))
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	// Windows may open the dialog behind other windows when this process did
+	// not receive the user's last input; pull it to the front.
+	go bringProcessWindowToFront(cmd.Process.Pid, dialogTitle, 15*time.Second)
+	err := cmd.Wait()
+	p := strings.TrimSpace(stdout.String())
 	if err != nil && p == "" {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
